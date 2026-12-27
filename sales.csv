@@ -1,0 +1,9 @@
+sale_id,product,category,quantity,unit_price
+S001,milk,dairy,2,3500
+S002,  BREAD ,Bakery,1,"UGX 5,000"
+S003,Milk,Dairy,3,"3,500"
+s001,Milk,Dairy,2,3500
+S004,Soap,,4,ugx1500
+S005,Sugar,Grocery,two,4000
+S006,,Grocery,1,4000
+S007,Rice,Grocery,2,4500.50
