@@ -1,1 +1,50 @@
 link to all the help you got from gemini ->>>> https://gemini.google.com/app/9bd116b47ac344f7
+print(f"message: {', '.join(lines)}")
+if not missing:
+    raise FileReadingError(
+        f"Error: missing columns: {', '.join(missing) if missing else 'None'}"
+    )
+
+python
+from typing import TypedDict
+
+class Movie(TypedDict):
+    title: str
+    year: int
+    rating: float
+
+# Valid dictionary matching the schema
+film: Movie = {
+    "title": "Dune",
+    "year": 2021,
+    "rating": 8.0,
+}
+
+# At runtime, it is still a standard dict
+print(type(film))      # <class 'dict'>
+print(film["title"])   # "Dune"
+
+from collections import defaultdict
+
+# Initialize each key with named variables
+user_records = defaultdict(lambda: {"count": 0, "active": True, "history": []})
+
+user_records["alice"]["count"] += 1
+user_records["alice"]["history"].append("login")
+
+print(user_records["alice"])
+
+
+import argparse
+
+parser = argparse.ArgumentParser()
+parser.add_argument("--name")  # Optional argument
+
+args = parser.parse_args()
+
+print(args.name)  # Prints: None (if user didn't pass --name)
+
+from dataclasses inport dataclasses, field -= reason is from project 17
+
+
+alue = value.replace(character, '')
