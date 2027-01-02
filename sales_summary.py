@@ -2,14 +2,13 @@ import argparse
 from pathlib import Path
 import pandas as pd
 import sys
-from typing import TypedDict
+from typing import TypedDict, NamedTuple
 from typing import Any
 import re
 from dataclasses import dataclass, field
 
 EXPECTED_COLUMNS = frozenset({"sale_id","product","category","quantity","unit_price"})
 QUANTITY_PATTERN = re.compile(r"^[0-9]+$")
-PRICE_PATTERN = re.compile(r"^(?:ugx\s*)?(?:\d+|\d{1,3}(?:,\d{3})+)$", re.IGNORECASE)
 PRICE_PATTERN = re.compile(r"^(?:ugx\s*)?(\d+|\d{1,3}(?:,\d{3})+)$", re.IGNORECASE)
 
 
@@ -38,6 +37,20 @@ class ProcessedResult:
     kept_rows: pd.DataFrame
     skipped_rows: list[SkippedRow] = field(default_factory=list)
 
+@dataclass
+class Summary:
+    """Represents the dta for the summary and the summary report
+
+    Attributes:
+
+    
+    """
+    kept_rows_number: int
+    skipped_rows: list[SkippedRow]
+    sales_by_category: pd.DataFrame
+    top_product: pd.DataFrame
+    total: int
+    
 
 def main() -> None:
     try:
@@ -45,17 +58,92 @@ def main() -> None:
         input_csv, output_csv = parsed_args.INPUT, parsed_args.output
         input_data = read_input_file(input_csv) 
         processed_result: ProcessedResult = process_input_dataframe(input_data)
-        print(processed_result.kept_rows)
         summary = compute_summary(processed_result)
+        report = form_report(summary, output_csv)
+        print('\n'.join(report))
+
+
 
     except (FileReadingError) as error:
         print(str(error), file=sys.stderr)
         sys.exit(1)
 
-def compute_summary(data: ProcessedResult) -> ...:
+def form_report(data: Summary, output_file: str) -> list[str]:
+    #doumentation
+    report = []
+    skipped_rows = data.skipped_rows
+    category_summary = data.sales_by_category
+    if skipped_rows:
+        for row in skipped_rows:
+            report.append(f"Skipped row {row['row_number']}: {row['reason']}")
+    else:
+        report.append('No rows were rejected.')
+    report.append(f'Rows read: {len(skipped_rows) + data.kept_rows_number}')
+    report.append(f'Rows kept: {data.kept_rows_number}')
+    report.append(f'Rows skipped: {len(skipped_rows)}')
+    report.append('')
+    report.append('Sales by category')
+    report.append('')
+    if category_summary.empty:
+        report.append('No rows was kept.')
+    else:
+        for row in category_summary.itertuples():
+            report.append(f'{row.category}: {row.category} sold, UGX {row.total:,}')
+    report.append('')
+    if len(data.top_product) == 0:
+        report.append('No top product available')
+    else:
+        product = data.top_product.iloc[0]
+        report.append(f'Top product: {product['product']} (UGX {product['total']})')
+    report.append(f'Grand total: UGX {data.total:,}')
+    if output_file:
+        report.append(f'Saved summary: {output_file}')
+    return report
+            
+
+
+# Skipped row 4: duplicate sale_id
+# Skipped row 6: bad quantity
+# Skipped row 7: missing product
+# Skipped row 8: bad unit_price
+# Rows read: 8
+# Rows kept: 4
+# Rows skipped: 4
+
+# Sales by category
+# Dairy: 5 sold, UGX 17,500
+# Uncategorised: 4 sold, UGX 6,000
+# Bakery: 1 sold, UGX 5,000
+
+# Top product: Milk (UGX 17,500)
+# Grand total: UGX 28,500
+# Saved summary: summary.csv
+
+
+def compute_summary(data: ProcessedResult) -> Summary:
     #documentation
-    ...
-    #start from here ->> go to gemini and see where it explained the commads for calculating the summary check the structure for Processed Result before starting to understand what your dealing with, Remeber - you got this
+ 
+    kept_rows = data.kept_rows
+    sales_by_category = kept_rows.groupby(
+            ["category"], as_index=False
+        )[[ 'quantity', 'total']].sum().sort_values('total', ascending=False)
+    top_product = (kept_rows.groupby(
+        'product', as_index=False)[['total']]
+        .sum()
+        .sort_values('total', ascending=False)
+        .head(1)
+        )
+    print(top_product)
+    total = int(sales_by_category['total'].sum())
+    return Summary(
+        kept_rows_number= len(kept_rows),
+        skipped_rows= data.skipped_rows,
+        sales_by_category= sales_by_category,
+        top_product= top_product,
+        total= total
+        )
+    # Debug whatever happens when there are no valid rows
+
 
 
 
@@ -65,7 +153,7 @@ def get_trimmed_string(value: str) -> None | str:
         return None
     return trimmed
 
-def process_input_dataframe(dataframe: pd.DataFrame) -> ...:# ProcessedResult:
+def process_input_dataframe(dataframe: pd.DataFrame) -> ProcessedResult:
     #documentation
     seen_ids = set()
     valid_rows = []
@@ -81,46 +169,42 @@ def process_input_dataframe(dataframe: pd.DataFrame) -> ...:# ProcessedResult:
                 'reason': parsed_row['reason']
             }
             skipped_rows.append(toSkip)
-    kept_rows = get_valid_dataframe(valid_rows) 
+    kept_rows = pd.DataFrame(valid_rows)
     return ProcessedResult(
         kept_rows,
         skipped_rows
     )
 
 
-def get_valid_dataframe(rows: list[dict[str, int| str]]) -> pd.DataFrame:
-    #documentation
-    valid_rows = pd.DataFrame(rows)
-    valid_rows = valid_rows.astype({'quantity': int, 'unit_price': int})
-    return valid_rows
-        
+
 
 def parse_row(row: Any, seen_ids: set[str]) -> dict:
     #documentation
     sale_id = get_trimmed_string(row.sale_id)
     if sale_id is None:
-        return {'isValid': False, 'reason': ''} 
+        return {'isValid': False, 'reason': 'missing sale_id'}
     product = get_trimmed_string(row.product)
     if product is None:
-        return {'isValid': False, 'reason': ''} 
+        return {'isValid': False, 'reason': 'missing product'} 
     category  = get_trimmed_string(row.category)
     quantity = row.quantity
     if not (
         QUANTITY_PATTERN.fullmatch(quantity) and 
-        1 <= int(quantity) <= 1000000
+        1 <= (quantity := int(quantity)) <= 1000000
     ):
-        return {'isValid': False, 'reason': ''} 
+        return {'isValid': False, 'reason': 'bad quantity'} 
     unit_price = get_price(row.unit_price.lower())
     if unit_price is None:
-        return {'isValid': False, 'reason': ''} 
+        return {'isValid': False, 'reason': 'bad unit_price'} 
     if sale_id in seen_ids:
-        return {'isValid': False, 'reason': ''}
+        return {'isValid': False, 'reason': 'duplicate sale_id'}
     else:
         seen_ids.add(sale_id) 
     return {'isValid': True, 'clean_row': {
         'sale_id': sale_id, 'product': product,
         'category': category or 'Uncategorised',
-        'quantity': quantity, 'unit_price': unit_price
+        'quantity': quantity, 'unit_price': unit_price,
+        'total': (quantity * unit_price)
     }} 
 
 def get_price(value: str) -> int | None:
